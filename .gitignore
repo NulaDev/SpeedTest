@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+.idea/
+.kotlin/
+# Signing keys: never in the repository
+signing.txt
+*.p12
+*.jks
+*.keystore
+keystore.properties
+*.apk

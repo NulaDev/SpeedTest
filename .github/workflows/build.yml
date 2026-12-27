@@ -1,0 +1,74 @@
+# Builds the signed app on GitHub's servers. A push to main with a new versionName also makes a release,
+# and the app offers that release as an update. A version that is already out is never replaced.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write # to make the release
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Android SDK licences
+        run: |
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
+          yes | "$SDKM" --licenses > /dev/null || true
+
+      # Also checks that gradle-wrapper.jar is the real one
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Read the version
+        id: version
+        run: echo "name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)" >> "$GITHUB_OUTPUT"
+
+      - name: Signing key
+        env:
+          SIGNING: ${{ secrets.SIGNING }}
+        run: |
+          if [ -z "$SIGNING" ]; then
+            echo "::error::The secret SIGNING is missing. Add it in Settings, Secrets and variables, Actions."
+            exit 1
+          fi
+          printf '%s' "$SIGNING" > app/signing.txt
+
+      - name: Build
+        env:
+          V: ${{ steps.version.outputs.name }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --stacktrace
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/SpeedTest-$V.apk"
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f app/signing.txt app/build/signing.p12
+
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.version.outputs.name }}
+        run: |
+          if gh release view "v$V" > /dev/null 2>&1; then
+            echo "::notice::v$V is already released. Raise versionCode and versionName for a new one."
+            exit 0
+          fi
+          awk -v v="## $V" '$0 == v { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          gh release create "v$V" "out/SpeedTest-$V.apk" --target "$GITHUB_SHA" --latest --title "Speed Test $V" --notes-file notes.md
