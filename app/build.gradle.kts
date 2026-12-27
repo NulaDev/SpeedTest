@@ -29,8 +29,8 @@ android {
         applicationId = "com.nuladev.speedtest"
         minSdk = 29
         targetSdk = 36
-        versionCode = 35
-        versionName = "0.19.0"
+        versionCode = 36
+        versionName = "0.20.0"
     }
     buildTypes {
         release {

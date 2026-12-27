@@ -134,9 +134,11 @@ fun drawFace(pen: Pen, style: FaceStyle, f: FaceData, w: Float, h: Float) {
     fun write(hero: Boolean) = if (split) columns(33 * u, cy - 19 * u, 9 * u, cy + 9 * u, 28 * u, cy + 23 * u, hero) else words(hero)
     // Two halves of a round glass, each filled as high as its speed
     fun box(l: Float, right: Float, top: Float = cy - r) = floatArrayOf(l, top, right, top, right, cy + r, l, cy + r)
-    val gap = if (f.quick) 0f else 1.2f * u
-    val left = box(cx - r, if (f.quick) cx + r else cx - gap)
-    val right = box(cx + gap, cx + r)
+    // The halves split only when each has its own number, so nothing cuts through the 0 or the ping; a whole pixel, so no thin line is left where the halves meet
+    val mid = if (!split) cx.roundToInt().toFloat() else cx
+    val gap = if (!split) 0f else 1.2f * u
+    val left = box(cx - r, if (f.quick) cx + r else mid - gap)
+    val right = box(mid + gap, cx + r)
     pen.clip(left) { pen.fill(round, 0.12f) }
     if (!f.quick) pen.clip(right) { pen.upload { pen.fill(round, 0.12f) } }
     write(false)

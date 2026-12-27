@@ -197,6 +197,7 @@ object App {
         AutoTest.keepPlanned(c, autoS)
         Radio.start(c)
         Updater.start(c, prefs)
+        Usage.start(prefs)
         // Left over from tools that are gone
         if (prefs.contains("known") || prefs.contains("rooms")) prefs.edit().remove("known").remove("rooms").apply()
         // A normal History is ready by now, so nothing appears late. A very long one comes a moment after the first screen.
@@ -254,7 +255,9 @@ object App {
         // Made here, not in the thread: a tap on stop right away must find it
         val e = Engine(other = server)
         engine = e
+        val count = Usage.begin(on)
         thread(name = "speed-test") {
+            var used = 0L
             try {
                 val o = e.run(short, most) { phase, v, _ ->
                     ui {
@@ -265,6 +268,7 @@ object App {
                         }
                     }
                 }
+                used = o.bytes
                 ui {
                     val r = Result(System.currentTimeMillis(), on, o.down, o.up, o.ping, o.jitter, o.busyPing, o.bytes, o.city, link)
                     livePing = r.ping; liveDown = r.down; liveUp = r.up
@@ -286,6 +290,9 @@ object App {
                     // The report is about the Wi-Fi's provider
                     if (on == Net.WIFI) failed(why)
                 }
+            } finally {
+                val bytes = used
+                main.post { Usage.end(count, bytes) }
             }
         }
     }
@@ -422,6 +429,13 @@ fun speed(mbps: Double): String {
 }
 
 fun ms(v: Double): String = "${if (v in 0.01..1.0) 1 else v.roundToInt()} ms"
+/** "2.1 GB" or "820 MB" */
+fun dataText(b: Long): String = if (b >= 999_500_000) String.format(Locale.US, "%.1f GB", b / 1e9) else megabytes(b)
+/** "2026-12" becomes "December 2026" */
+fun monthText(m: String): String {
+    val names = tr("January February March April May June July August September October November December", "Januar Februar Mart April Maj Jun Jul Avgust Septembar Oktobar Novembar Decembar").split(' ')
+    return names.getOrElse((m.substringAfter('-').toIntOrNull() ?: 1) - 1) { "" } + " " + m.substringBefore('-')
+}
 fun megabytes(b: Long): String = "${(b / 1e6).roundToInt()} MB"
 
 fun netName(n: Net) = when (n) {

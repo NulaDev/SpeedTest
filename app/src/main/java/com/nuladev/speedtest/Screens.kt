@@ -80,6 +80,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -107,6 +108,8 @@ import kotlin.math.pow
 import kotlin.math.log10
 import kotlin.math.exp
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.PI
 
 @Composable
@@ -266,18 +269,36 @@ private fun aboutIp() = tr(
     "M-Lab javno objavljuje svaki test, uključujući vašu IP adresu. Ova aplikacija ne šalje vaše ime ni lokaciju.",
 )
 
+/** The app icon, big; the shape turns slowly behind the gauge. Same drawing and colors as `ic_fg.xml`. */
+@Composable
+private fun Cookie(modifier: Modifier) {
+    val turn = if (App.anim) rememberInfiniteTransition(label = "cookie").animateFloat(0f, 360f, infiniteRepeatable(tween(40_000, easing = LinearEasing)), label = "turn") else null
+    val shape = remember { Path() }
+    Canvas(modifier) {
+        // The icon is about 60 units wide
+        val k = size.minDimension / 60
+        shape.rewind()
+        for (i in 0 until 180) {
+            val a = i * 2 * PI / 180
+            val r = 28 * k * (1 + 0.065 * cos(9 * a))
+            val x = (center.x + r * sin(a)).toFloat()
+            val y = (center.y - r * cos(a)).toFloat()
+            if (i == 0) shape.moveTo(x, y) else shape.lineTo(x, y)
+        }
+        shape.close()
+        rotate(turn?.value ?: 0f, center) { drawPath(shape, Color(0xFF006399)) }
+        val c = Offset(center.x, center.y + 3 * k)
+        val r = 14.5f * k
+        drawArc(Color(0xFFFFFFFF), 158f, 224f, false, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r), style = Stroke(5.4f * k, cap = StrokeCap.Round))
+        drawLine(Color(0xFFFFB4A2), c, Offset(c.x + 5 * k, c.y - 6.4f * k), 6.2f * k, StrokeCap.Round)
+    }
+}
+
 @Composable
 private fun Welcome() = Column(Modifier.fillMaxSize().background(colors.bg).systemBarsPadding().padding(20.dp)) {
     Tabs(listOf("English", "Srpski"), App.lang) { App.lang = it }
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        val on = colors.accent
-        val off = colors.line
-        Canvas(Modifier.padding(vertical = 26.dp).widthIn(max = 320.dp).fillMaxWidth(0.86f).aspectRatio(1.25f).align(Alignment.CenterHorizontally)) {
-            val k = size.width / 370f
-            val c = Offset(center.x, 186 * k)
-            ticks(c, -128f, 128f, 60, 140 * k, 4.6f * k, { (if (it <= 42) 25 else 19) * k }, { if (it <= 42) on else off })
-            drawLine(on, c, Offset(c.x + 74 * k, c.y - 66 * k), 9 * k, StrokeCap.Round)
-        }
+        Cookie(Modifier.padding(top = 26.dp, bottom = 22.dp).widthIn(max = 250.dp).fillMaxWidth(0.66f).aspectRatio(1f).align(Alignment.CenterHorizontally))
         Text(tr("See how fast your internet really is", "Saznajte koliko je vaš internet zaista brz"), fontSize = 31.sp, lineHeight = 38.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.8f).sp)
         Spacer(Modifier.height(12.dp))
         Text(aboutMlab(), color = colors.dim)
@@ -586,6 +607,8 @@ private fun TestScreen() {
             else if (App.kind == 1) tr("On fast 5G, one quick test can use 300 MB or more.", "Na brzom 5G, jedan brzi test može da potroši 300 MB ili više.")
             else tr("On fast 5G, one test can use 500 MB or more. The quick one uses less.", "Na brzom 5G, jedan test može da potroši 500 MB ili više. Brzi troši manje."),
         )
+        val used = Usage.now.mobile
+        if (used > 0) Text(tr("This month your tests used ${dataText(used)} of mobile data.", "Ovog meseca su testovi potrošili ${dataText(used)} mobilnih podataka."), color = colors.accent, fontWeight = FontWeight.Medium)
         var never by remember { mutableStateOf(false) }
         Row(
             Modifier.fillMaxWidth().padding(top = 6.dp).semantics { toggleableState = ToggleableState(never) }.press(role = Role.Checkbox) { never = !never }.heightIn(min = 52.dp),
@@ -698,6 +721,7 @@ private fun RowScope.Answer(icon: Int, name: String, ok: Boolean) {
 private fun HistoryScreen() {
     var view by remember { mutableIntStateOf(0) }
     var filter by remember { mutableIntStateOf(0) }
+    var data by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<Result?>(null) }
     var share by remember { mutableStateOf<Result?>(null) }
     val list = remember(App.history, filter) { App.history.filter { filter == 0 || it.net == (if (filter == 1) Net.WIFI else Net.MOBILE) } }
@@ -710,6 +734,7 @@ private fun HistoryScreen() {
                 Title(tr("History", "Istorija"), Modifier.padding(top = 14.dp))
                 Tabs(listOf(tr("Results", "Rezultati"), tr("Insights", "Uvidi")), view, Modifier.padding(top = 10.dp)) { view = it }
                 if (view == 1) { Insights(); return@Column }
+                if (Usage.months.isNotEmpty()) DataCard { data = true }
                 if (list.isNotEmpty()) {
                     Text(tr("Average", "Prosek"), Modifier.padding(top = 14.dp), color = colors.dim)
                     BothSpeeds(list.map { it.down }.average(), list.map { it.up }.filter { it > 0 }.let { if (it.isEmpty()) 0.0 else it.average() })
@@ -744,6 +769,42 @@ private fun HistoryScreen() {
     }
     open?.let { ResultSheet(it, { open = null }) { x -> open = null; share = x } }
     share?.let { ShareSheet(it) { share = null } }
+    if (data) Sheet({ data = false }) { close ->
+        Say(tr("Data used by tests", "Potrošnja testova"))
+        Usage.months.forEach { m ->
+            Text(monthText(m.month), Modifier.padding(top = 12.dp, bottom = 6.dp), color = colors.accent, fontWeight = FontWeight.Medium)
+            Group {
+                Fact(tr("Mobile, tests: ", "Mobilni, testova: ") + m.mobileTests, dataText(m.mobile))
+                Fact(tr("Wi-Fi, tests: ", "Wi-Fi, testova: ") + m.wifiTests, dataText(m.wifi))
+            }
+        }
+        Small(tr("Counted since version 0.20.0, also stopped and failed tests.", "Računa se od verzije 0.20.0, i zaustavljeni i neuspeli testovi."), Modifier.padding(top = 8.dp))
+        MainButton(tr("Close", "Zatvori"), Modifier.padding(top = 12.dp), close)
+    }
+}
+
+/** What the tests used this month; opens the earlier months. */
+@Composable
+private fun DataCard(onClick: () -> Unit) {
+    val m = Usage.now
+    val all = (m.mobile + m.wifi).coerceAtLeast(1).toDouble()
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp).press(onClick = onClick).clip(RoundedCornerShape(26.dp)).background(colors.panel).padding(horizontal = 18.dp, vertical = 16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Ic(R.drawable.ic_chart_bar, 26, colors.accent)
+            TwoLines(tr("Data used this month", "Potrošeno ovog meseca"), tr("Only the tests, ", "Samo testovi, ") + monthText(m.month).substringBefore(' ').lowercase().let { if (App.lang == 0) it.replaceFirstChar { c -> c.uppercase() } else it }, Modifier.weight(1f))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Used(dataText(m.mobile), tr("Mobile, tests: ", "Mobilni, testova: ") + m.mobileTests, m.mobile / all, colors.accent)
+            Used(dataText(m.wifi), tr("Wi-Fi, tests: ", "Wi-Fi, testova: ") + m.wifiTests, m.wifi / all, colors.up)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.Used(value: String, name: String, part: Double, color: Color) = Column(Modifier.weight(1f)) {
+    Text(value, fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5f).sp, maxLines = 1)
+    Small(name)
+    Bar(part, color)
 }
 
 /** The last tests as one line, oldest first; clear dips get a dot. */

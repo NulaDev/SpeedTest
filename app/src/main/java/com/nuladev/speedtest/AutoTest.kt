@@ -27,9 +27,13 @@ class AutoTest : JobService() {
         val link = Radio.link(Net.WIFI)
         val e = Engine(other = App.server)
         engine = e
+        val count = Usage.begin(Net.WIFI)
         thread(name = "auto-test") {
             val o = runCatching { e.run(quick = true) { _, _, _ -> } }
+            // Android's data count can be a second old. Counted before the job ends, because the app may be closed then.
+            Thread.sleep(1300)
             main.post {
+                Usage.close(count, o.getOrNull()?.bytes ?: 0)
                 o.getOrNull()?.let {
                     App.add(Result(System.currentTimeMillis(), Net.WIFI, it.down, 0.0, it.ping, it.jitter, it.busyPing, it.bytes, it.city, link, auto = true))
                 }
