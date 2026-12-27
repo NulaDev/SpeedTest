@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -11,7 +13,7 @@ android {
     if (signing != null) signingConfigs.create("own") {
         val key = layout.buildDirectory.file("signing.p12").get().asFile
         key.parentFile.mkdirs()
-        key.writeBytes(java.util.Base64.getDecoder().decode(signing[1]))
+        key.writeBytes(Base64.getMimeDecoder().decode(signing[1]))
         storeFile = key
         storeType = "pkcs12"
         storePassword = signing[0]
